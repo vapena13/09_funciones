@@ -1,0 +1,244 @@
+---
+title: "Tarea – Funciones y Clases"
+author: "Viviana Andrea Peña González"
+format:
+  html:
+    toc: true
+    code-fold: true
+    embed-resources: true
+    theme: cosmo
+    fontsize: 12pt
+  pdf:
+    toc: true
+    number-sections: true
+    colorlinks: true
+    papersize: letter
+engine: knitr
+execute:
+  echo: true
+  warning: false
+  message: false
+---
+
+# Introducción
+
+En este taller se trabaja la modularización del código mediante funciones y estructuras orientadas a objetos en R. En particular, se construyen herramientas reutilizables para resolver problemas espaciales, como el cálculo de una caja delimitadora a partir de coordenadas geográficas y la modelación de una ruta compuesta por puntos espaciales.
+
+Desde la perspectiva geomática, este enfoque es importante porque permite encapsular cálculos recurrentes, reducir repeticiones innecesarias y organizar la lógica del análisis espacial de una forma más clara y mantenible.
+
+# Ejercicio 1. El cazador de coordenadas
+
+En este ejercicio se construye una función pura llamada `calcular_bbox` que recibe una lista de coordenadas y devuelve los límites mínimos y máximos de latitud y longitud. Este resultado corresponde a la caja delimitadora o bounding box del conjunto de puntos, útil para encuadrar mapas y definir un área de análisis.
+
+```{r}
+cat("---- Ejercicio 1: Bounding Box ----\n")
+
+# Función pura para calcular la caja delimitadora
+# Entrada:
+#   lista_coords: lista de vectores c(latitud, longitud)
+# Salida:
+#   vector nombrado con lat_min, lat_max, lon_min, lon_max
+
+calcular_bbox <- function(lista_coords) {
+  latitudes <- c()
+  longitudes <- c()
+
+  for (i in 1:length(lista_coords)) {
+    punto <- lista_coords[[i]]
+    latitudes <- c(latitudes, punto[1])
+    longitudes <- c(longitudes, punto[2])
+  }
+
+  bbox <- c(
+    lat_min = min(latitudes),
+    lat_max = max(latitudes),
+    lon_min = min(longitudes),
+    lon_max = max(longitudes)
+  )
+
+  return(bbox)
+}
+
+# Datos de prueba
+puntos_monitoreo <- list(
+  c(4.6097, -74.0817),
+  c(6.2442, -75.5812),
+  c(3.4516, -76.5320),
+  c(10.3910, -75.4794)
+)
+
+bbox_resultado <- calcular_bbox(puntos_monitoreo)
+
+cat("Bounding Box calculada:\n")
+print(bbox_resultado)
+```
+
+La función recorre internamente la colección de coordenadas, separa latitudes y longitudes, y luego aplica operaciones de mínimo y máximo para obtener los límites espaciales del conjunto de puntos. Este tipo de función es útil en geomática porque encapsula una tarea recurrente dentro de un bloque reutilizable y fácil de verificar.
+
+::: {.callout-important}
+## Resultado del ejercicio 1
+
+La caja delimitadora obtenida fue coherente con el conjunto de puntos de entrada. Los valores esperados son:
+
+- latitud mínima: 3.4516
+- latitud máxima: 10.3910
+- longitud mínima: -76.5320
+- longitud máxima: -74.0817
+:::
+
+::: {.callout-note}
+## Sobre la regla DRY y la pureza
+
+La regla DRY significa que una misma lógica no debería repetirse innecesariamente en varias partes del código. En programación, esto implica que si una operación matemática o un procedimiento aparece varias veces, lo correcto es encapsularlo dentro de una función reutilizable en lugar de copiarlo y pegarlo repetidamente.
+
+En el caso de la fórmula de Haversine, copiarla en múltiples secciones del proyecto aumenta el riesgo de cometer errores, dificulta la lectura del código y complica el mantenimiento. Si más adelante se detecta un fallo o se quiere cambiar el radio de referencia, habría que corregir cada copia manualmente. En cambio, si la lógica está centralizada en una única función, basta con corregir una sola vez y todo el proyecto se actualiza automáticamente.
+:::
+
+# Ejercicio 2. Modelando una ruta espacial
+
+En este ejercicio se toma como base la estructura `PuntoEspacial` y se construye una estructura superior llamada `RutaGeografica`, capaz de almacenar múltiples puntos y calcular la distancia total de la ruta mediante la suma de sus tramos consecutivos.
+
+```{r}
+cat("---- Ejercicio 2: RutaGeografica ----\n")
+
+# Función base Haversine
+haversine <- function(lat1, lon1, lat2, lon2, radio = 6371.0) {
+  rad <- function(g) g * pi / 180
+
+  dlat <- rad(lat2 - lat1)
+  dlon <- rad(lon2 - lon1)
+
+  a <- sin(dlat / 2)^2 +
+    cos(rad(lat1)) * cos(rad(lat2)) * sin(dlon / 2)^2
+
+  c <- 2 * atan2(sqrt(a), sqrt(1 - a))
+
+  return(radio * c)
+}
+
+# Constructor S3 de PuntoEspacial
+nuevo_punto_espacial <- function(latitud, longitud, nombre = "Punto sin nombre") {
+  obj <- list(
+    latitud = latitud,
+    longitud = longitud,
+    nombre = nombre
+  )
+  class(obj) <- "PuntoEspacial"
+  return(obj)
+}
+
+# Método print para PuntoEspacial
+print.PuntoEspacial <- function(obj) {
+  cat(sprintf("[%s] (Lat: %.4f, Lon: %.4f)\n",
+              obj$nombre, obj$latitud, obj$longitud))
+}
+
+# Método genérico y específico para distancia
+distancia_hacia <- function(obj_origen, obj_destino, radio = 6371.0) {
+  UseMethod("distancia_hacia")
+}
+
+distancia_hacia.PuntoEspacial <- function(obj_origen, obj_destino, radio = 6371.0) {
+  return(
+    haversine(
+      obj_origen$latitud, obj_origen$longitud,
+      obj_destino$latitud, obj_destino$longitud,
+      radio = radio
+    )
+  )
+}
+
+# Constructor S3 de RutaGeografica
+nueva_ruta_geografica <- function(nombre) {
+  obj <- list(
+    nombre = nombre,
+    puntos = list()
+  )
+  class(obj) <- "RutaGeografica"
+  return(obj)
+}
+
+# Método genérico y específico para agregar punto
+agregar_punto <- function(ruta, punto) {
+  UseMethod("agregar_punto")
+}
+
+agregar_punto.RutaGeografica <- function(ruta, punto) {
+  ruta$puntos <- append(ruta$puntos, list(punto))
+  return(ruta)
+}
+
+# Método genérico y específico para medir distancia total
+medir_distancia_total <- function(ruta, radio = 6371.0) {
+  UseMethod("medir_distancia_total")
+}
+
+medir_distancia_total.RutaGeografica <- function(ruta, radio = 6371.0) {
+  distancia_total <- 0
+
+  if (length(ruta$puntos) < 2) {
+    return(distancia_total)
+  }
+
+  for (i in 1:(length(ruta$puntos) - 1)) {
+    punto_a <- ruta$puntos[[i]]
+    punto_b <- ruta$puntos[[i + 1]]
+
+    distancia_total <- distancia_total + distancia_hacia(
+      punto_a, punto_b, radio = radio
+    )
+  }
+
+  return(distancia_total)
+}
+
+# Prueba del ejercicio
+p1 <- nuevo_punto_espacial(4.6097, -74.0817, "Bogotá")
+p2 <- nuevo_punto_espacial(6.2442, -75.5812, "Medellín")
+p3 <- nuevo_punto_espacial(3.4516, -76.5320, "Cali")
+
+ruta_andes <- nueva_ruta_geografica("Ruta de los Andes")
+ruta_andes <- agregar_punto(ruta_andes, p1)
+ruta_andes <- agregar_punto(ruta_andes, p2)
+ruta_andes <- agregar_punto(ruta_andes, p3)
+
+cat("Ruta creada:", ruta_andes$nombre, "\n")
+cat("Número de puntos:", length(ruta_andes$puntos), "\n")
+
+dist_total <- medir_distancia_total(ruta_andes)
+cat(sprintf("Distancia total de la ruta: %.2f km\n", dist_total))
+```
+
+En esta solución, la ruta geográfica actúa como un contenedor de objetos espaciales. Cada punto conserva sus propios atributos y la ruta se encarga de gestionar la colección completa y de recorrerla secuencialmente para acumular la distancia de todos los tramos.
+
+Este enfoque distribuye las responsabilidades de forma más clara: el punto conoce su información espacial y la forma de medir distancia hacia otro punto, mientras la ruta administra la secuencia completa de puntos y suma el recorrido total.
+
+::: {.callout-important}
+## Resultado del ejercicio 2
+
+La estructura `RutaGeografica` permitió almacenar correctamente los puntos espaciales y calcular la distancia total del recorrido mediante la suma de tramos consecutivos. Para la ruta Bogotá → Medellín → Cali, la distancia total esperada es aproximadamente 574.04 km.
+:::
+
+::: {.callout-note}
+## Sobre paradigmas de POO
+
+En Python, los métodos analíticos viven físicamente dentro de la clase. Eso significa que el molde define no solo los datos que tendrá cada objeto, sino también las acciones que podrá realizar. En la analogía del molde, el objeto nace ya con sus herramientas incluidas, como si saliera con su comportamiento incorporado desde el inicio.
+
+En R, en cambio, el sistema S3 funciona de manera más flexible. Los objetos suelen ser listas normales a las que se les asigna una etiqueta de clase, como si a un objeto común se le pegara un post-it que dice “trátame como PuntoEspacial” o “trátame como RutaGeografica”. Los métodos no viven dentro del objeto, sino fuera de él, y se activan cuando una función genérica reconoce esa etiqueta. Por eso, mientras en Python la lógica está encapsulada dentro del molde, en R el comportamiento depende del despacho que se hace a partir de la etiqueta de clase.
+:::
+
+# Pregunta general. Eficiencia y motores de ejecución
+
+::: {.callout-note}
+## Eficiencia y motores de ejecución
+
+Si una `RutaGeografica` tuviera millones de puntos y el cálculo de la distancia total se ejecutara en Julia, el desempeño mejoraría por la combinación de despacho múltiple y compilación Just-In-Time. Julia detecta los tipos exactos de los argumentos y compila una versión optimizada de la función para esa combinación concreta.
+
+Después de esa primera compilación, las siguientes iteraciones reutilizan ese código ya optimizado. En un cálculo masivo y repetitivo, como sumar millones de tramos GPS, eso reduce de forma importante el costo de interpretación que sí aparece en R, donde el código suele evaluarse durante la ejecución y el sistema debe seguir resolviendo métodos y estructuras de manera más dinámica.
+:::
+
+# Conclusión
+
+Este taller permitió comprender la importancia de la modularización en el desarrollo de soluciones geomáticas. Las funciones facilitan encapsular cálculos espaciales recurrentes, como la delimitación de un conjunto de puntos o el cálculo de distancias, mientras que las estructuras orientadas a objetos permiten modelar entidades más complejas e interacciones entre ellas.
+
+Desde una perspectiva práctica, este tipo de organización mejora la claridad, la reutilización y la mantenibilidad del código, aspectos esenciales cuando se trabaja con trayectorias, colecciones de coordenadas o sistemas geográficos más amplios.
